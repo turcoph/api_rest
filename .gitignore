@@ -1,0 +1,7 @@
+# Credenciales — NUNCA subir esto a un repositorio
+.env
+
+# Entorno virtual de Python
+venv/
+__pycache__/
+*.pyc
