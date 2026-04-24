@@ -23,6 +23,7 @@ ENDPOINTS REALES detectados del HTML:
 """
 
 import requests
+import urllib.parse
 from bs4 import BeautifulSoup
 from typing import Optional
 
@@ -32,6 +33,8 @@ class CreditosScraper:
         self.base_url = base_url.rstrip("/")
         self.session = requests.Session()
         self.sesion_activa = False
+        self._param_a = ""   # Token A de sesión (usuario en Base64)
+        self._param_b = ""   # Token B de sesión (password en Base64)
 
         # Headers que simulan un navegador real
         self.session.headers.update({
@@ -53,8 +56,16 @@ class CreditosScraper:
 
     def _post(self, path: str, data: dict, params: str = "") -> Optional[BeautifulSoup]:
         """POST genérico. Retorna BeautifulSoup o None si falla."""
-        url = self._url(path) + (f"?{params}" if params else "")
+        if params:
+            # Codificar la URL completa en ISO-8859-1 para preservar la Ñ como %D1
+            url = self._url(path) + "?" + params
+            url = url.encode("ISO-8859-1", errors="replace").decode("latin-1")
+        else:
+            url = self._url(path)
         try:
+            # Codificar la URL en bytes ISO-8859-1 para que la Ñ llegue como %D1
+            url_encoded = url.encode("ISO-8859-1").decode("ascii", errors="replace")
+            print(f"[POST URL ENCODED] {url_encoded}")
             resp = self.session.post(url, data=data, timeout=30)
             resp.raise_for_status()
             resp.encoding = "ISO-8859-1"  # CREDISOLD usa Latin-1
@@ -110,13 +121,16 @@ class CreditosScraper:
             # GET inicial para establecer cookies de sesión
             self.session.get(self._url("/ingreso.htm"), timeout=15)
 
-            payload = {
+            # Codificar en ISO-8859-1 — CREDISOLD es Latin-1
+            # Sin esto, usuarios con espacios o acentos se corrompen
+            payload = urllib.parse.urlencode({
                 "User": usuario,
                 "UserPassWord": password,
-            }
+            }).encode("ISO-8859-1")
             resp = self.session.post(
                 self._url("/scripts/ingreso.dll"),
                 data=payload,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
                 timeout=15
             )
             resp.encoding = "ISO-8859-1"
@@ -128,6 +142,11 @@ class CreditosScraper:
                 and "ingreso al sistema" not in texto
                 and resp.status_code == 200
             )
+            if ok:
+                # Capturar los parámetros A y B que CREDISOLD inyecta en los links
+                # Ejemplo: /scripts/historia.dll?A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ
+                self._capturar_params_sesion(resp.text)
+
             self.sesion_activa = ok
             return ok
 
@@ -135,6 +154,36 @@ class CreditosScraper:
             print(f"[ERROR] login: {e}")
             self.sesion_activa = False
             return False
+
+    def _capturar_params_sesion(self, html: str):
+        """
+        Extrae el query string completo de sesión directamente del HTML.
+        Busca la action del form: /scripts/historia.dll?A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ
+        Y guarda todo lo que viene después del '?'
+        """
+        import re
+        # Buscar la action del form de historia que contiene los params de sesión
+        match = re.search(r'historia[.]dll[?]([^"\'>\s]+)', html)
+        if match:
+            self._params = match.group(1)
+            print(f"[INFO] Params sesión capturados: {self._params[:30]}...")
+        else:
+            self._params = ""
+            print("[WARN] No se pudieron capturar los params de sesión")
+
+    def _params_sesion(self) -> str:
+        """
+        Retorna el query string de sesión con la Ñ correctamente codificada como %D1.
+        CREDISOLD usa Ñ (%D1) como terminador de los tokens A y B.
+        """
+        params = getattr(self, "_params", "")
+        if not params:
+            return ""
+        # Reemplazar la Ñ (en cualquier codificación que haya llegado) por %D1
+        params = params.replace("Ñ", "%D1")
+        params = params.replace("Ñ", "%D1")
+        params = params.replace("%C3%91", "%D1")  # Ñ en UTF-8 percent-encoded
+        return params
 
     # -----------------------------------------------------------------------
     # CONSULTAS POR DNI
@@ -148,7 +197,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/historia.dll",
             data={"nDni": dni},
-            params="A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo obtener el informe histórico"}
@@ -162,7 +211,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/historfc.dll",
             data={"nDni": dni},
-            params="A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo obtener el informe histórico FC"}
@@ -176,7 +225,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/extrajud.dll",
             data={"nDni": dni},
-            params="A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo obtener la deuda extrajudicial"}
@@ -209,7 +258,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/buscar.dll",
             data={"nSuc": sucursal, "cApe": apellido},
-            params="APENOM&A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo realizar la búsqueda"}
@@ -223,7 +272,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/buscar.dll",
             data={"nSuc": sucursal, "nSol": solicitud},
-            params="SUCSOL&A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo realizar la búsqueda"}
@@ -237,7 +286,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/buscar.dll",
             data={"nSuc": sucursal, "nCto": credito},
-            params="SUCCTO&A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo realizar la búsqueda"}
@@ -296,7 +345,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/genmoro.dll",
             data={"nSuc2": sucursal, "nDiaD": dias_desde, "nDiaH": dias_hasta, "nMonto": monto_minimo},
-            params="D=2&H=3&A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo obtener el listado de morosos"}
@@ -310,7 +359,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/genprom.dll",
             data={"nSuc": sucursal, "nDia": fecha},
-            params="D=1&E=2&A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo obtener las promesas de pago"}
@@ -333,7 +382,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/genvent1.dll",
             data={"nSuc2": sucursal, "nDias": max_atraso, "nDiasx": dias_desde_ult_mov, "nDiasxx": dias_hasta_ult_mov},
-            params="A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo obtener el listado"}
@@ -352,7 +401,7 @@ class CreditosScraper:
         soup = self._post(
             "/scripts/genvent2.dll",
             data={"nSuc2": sucursal, "nDias": max_atraso, "nMaxParax": max_paralelos},
-            params="A=Sk9SR0VQRUgÑ&B=MjAyMQÑÑ"
+            params=self._params_sesion()
         )
         if not soup:
             return {"error": "No se pudo obtener el listado"}

@@ -8,6 +8,8 @@ Seguridad: API Key por header (X-API-Key)
 """
 
 import os
+import asyncio
+from functools import partial
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Depends, Security
 from fastapi.security.api_key import APIKeyHeader
@@ -73,7 +75,8 @@ class LoginRequest(BaseModel):
 @app.post("/sesion/login", tags=["Sesión"])
 async def login(body: LoginRequest, _: str = Depends(verificar_api_key)):
     """Inicia sesión en CREDISOLD con usuario y contraseña."""
-    ok = scraper.login(body.usuario, body.password)
+    loop = asyncio.get_event_loop()
+    ok = await loop.run_in_executor(None, partial(scraper.login, body.usuario, body.password))
     if ok:
         return {"ok": True, "mensaje": "Login exitoso en CREDISOLD"}
     raise HTTPException(status_code=401, detail="Login fallido. Verificá usuario y contraseña.")
@@ -91,19 +94,22 @@ async def estado_sesion(_: str = Depends(verificar_api_key)):
 async def informe_historico(dni: str, _: str = Depends(verificar_api_key)):
     """Historial completo de créditos de un cliente por DNI."""
     check_sesion()
-    return scraper.informe_historico_dni(dni)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.informe_historico_dni, dni))
 
 @app.get("/dni/{dni}/historico-fc", tags=["Consultas por DNI"])
 async def informe_historico_fc(dni: str, _: str = Depends(verificar_api_key)):
     """Historial de Financiación Comercial (FC) por DNI."""
     check_sesion()
-    return scraper.informe_historico_fc_dni(dni)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.informe_historico_fc_dni, dni))
 
 @app.get("/dni/{dni}/extrajudicial", tags=["Consultas por DNI"])
 async def deuda_extrajudicial(dni: str, _: str = Depends(verificar_api_key)):
     """Consulta deuda extrajudicial por DNI."""
     check_sesion()
-    return scraper.deuda_extrajudicial_dni(dni)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.deuda_extrajudicial_dni, dni))
 
 # ---------------------------------------------------------------------------
 # CRÉDITOS
@@ -114,28 +120,32 @@ async def saldo_cuotas(sucursal: str, credito: str, _: str = Depends(verificar_a
     """Saldo por cuotas de un crédito. Parámetros: sucursal, credito"""
     check_sesion()
     check_sucursal(sucursal)
-    return scraper.saldo_por_cuotas(sucursal, credito)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.saldo_por_cuotas, sucursal, credito))
 
 @app.get("/clientes/buscar/apellido", tags=["Clientes"])
 async def buscar_apellido(sucursal: str, apellido: str, _: str = Depends(verificar_api_key)):
     """Busca clientes por apellido. Parámetros: sucursal, apellido"""
     check_sesion()
     check_sucursal(sucursal)
-    return scraper.buscar_por_apellido(sucursal, apellido)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.buscar_por_apellido, sucursal, apellido))
 
 @app.get("/clientes/buscar/solicitud", tags=["Clientes"])
 async def buscar_solicitud(sucursal: str, solicitud: str, _: str = Depends(verificar_api_key)):
     """Busca cliente por número de solicitud. Parámetros: sucursal, solicitud"""
     check_sesion()
     check_sucursal(sucursal)
-    return scraper.buscar_por_solicitud(sucursal, solicitud)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.buscar_por_solicitud, sucursal, solicitud))
 
 @app.get("/clientes/buscar/credito", tags=["Clientes"])
 async def buscar_credito(sucursal: str, credito: str, _: str = Depends(verificar_api_key)):
     """Busca cliente por número de crédito. Parámetros: sucursal, credito"""
     check_sesion()
     check_sucursal(sucursal)
-    return scraper.buscar_por_credito(sucursal, credito)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.buscar_por_credito, sucursal, credito))
 
 # ---------------------------------------------------------------------------
 # ESTADÍSTICAS
@@ -145,19 +155,22 @@ async def buscar_credito(sucursal: str, credito: str, _: str = Depends(verificar
 async def ventas_cobranzas_mes(mes: str, anio: str, _: str = Depends(verificar_api_key)):
     """Ventas y cobranzas de un mes. Parámetros: mes (1-12), anio (ej: 2026)"""
     check_sesion()
-    return scraper.ventas_cobranzas_mes(mes, anio)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.ventas_cobranzas_mes, mes, anio))
 
 @app.get("/estadisticas/ventas-cobranzas/dia", tags=["Estadísticas"])
 async def ventas_cobranzas_dia(fecha: str, fecha_hasta: str = "", _: str = Depends(verificar_api_key)):
     """Ventas y cobros por día o rango. Parámetros: fecha (DD/MM/YYYY), fecha_hasta (opcional)"""
     check_sesion()
-    return scraper.ventas_cobranzas_dia(fecha, fecha_hasta)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.ventas_cobranzas_dia, fecha, fecha_hasta))
 
 @app.get("/estadisticas/planilla-diaria", tags=["Estadísticas"])
 async def planilla_diaria(_: str = Depends(verificar_api_key)):
     """Planilla diaria de ventas y cobranzas."""
     check_sesion()
-    return scraper.planilla_diaria()
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, scraper.planilla_diaria)
 
 # ---------------------------------------------------------------------------
 # MOROSIDAD
@@ -174,14 +187,16 @@ async def morosos(
     """Listado de morosos por rango de días y monto mínimo."""
     check_sesion()
     check_sucursal(sucursal)
-    return scraper.listado_morosos(sucursal, dias_desde, dias_hasta, monto_minimo)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.listado_morosos, sucursal, dias_desde, dias_hasta, monto_minimo))
 
 @app.get("/morosidad/promesas-pago", tags=["Morosidad"])
 async def promesas_pago(sucursal: str, fecha: str, _: str = Depends(verificar_api_key)):
     """Promesas de pago por fecha (DD/MM/YYYY)."""
     check_sesion()
     check_sucursal(sucursal)
-    return scraper.promesas_de_pago(sucursal, fecha)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.promesas_de_pago, sucursal, fecha))
 
 # ---------------------------------------------------------------------------
 # TELEMARKETING
@@ -210,7 +225,8 @@ async def buenos_con_credito(
     """Buenos clientes con crédito activo (candidatos a paralelos)."""
     check_sesion()
     check_sucursal(sucursal)
-    return scraper.buenos_clientes_con_credito(sucursal, max_atraso, max_paralelos)
+    loop = asyncio.get_event_loop()
+    return await loop.run_in_executor(None, partial(scraper.buenos_clientes_con_credito, sucursal, max_atraso, max_paralelos))
 
 # ---------------------------------------------------------------------------
 # HEALTH CHECK — Railway lo usa para verificar que la app está viva
