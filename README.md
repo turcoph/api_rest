@@ -1,19 +1,22 @@
 # CREDISOLD API
 
 API REST construida con FastAPI que expone las funciones de CREDISOLD.
-Puede ser consumida por cualquier frontend o IA (Claude, GPT, Gemini, etc).
+Puede ser consumida por cualquier frontend o IA (Claude, GPT, DeepSeek, etc).
 
 ## Estructura del proyecto
 
 ```
 credisold_api/
-├── main.py          ← API REST (endpoints)
+├── main.py          ← API REST (endpoints FastAPI)
 ├── scraper.py       ← Lógica de scraping contra CREDISOLD
+├── frontend.py      ← Interfaz web para empleados (Streamlit)
 ├── requirements.txt ← Dependencias Python
 ├── Procfile         ← Configuración de deploy en Railway
 ├── .env             ← Variables de entorno (no subir a git)
 ├── .env.example     ← Plantilla del .env
-└── .gitignore       ← Protege el .env y archivos temporales
+├── .streamlit/
+│   └── secrets.toml ← API Key para el frontend (no subir a git)
+└── .gitignore       ← Protege credenciales y archivos temporales
 ```
 
 ## Instalación local
@@ -22,7 +25,6 @@ credisold_api/
 # 1. Crear entorno virtual
 python -m venv venv
 venv\Scripts\activate        # Windows
-# source venv/bin/activate   # Mac/Linux
 
 # 2. Instalar dependencias
 pip install -r requirements.txt
@@ -31,43 +33,73 @@ pip install -r requirements.txt
 copy .env.example .env
 # Completá APP_URL, APP_USER, APP_PASSWORD y API_KEY
 
-# 4. Correr la API localmente
+# 4. Crear archivo de secrets para Streamlit
+mkdir .streamlit
+# Crear .streamlit/secrets.toml con:
+# API_KEY = "la_misma_api_key_del_.env"
+```
+
+## Correr localmente
+
+Necesitás **dos terminales** abiertas al mismo tiempo:
+
+**Terminal 1 — API REST:**
+```bash
+venv\Scripts\activate
 uvicorn main:app --reload
 ```
 
-La API queda disponible en `http://localhost:8000`.
-La documentación automática en `http://localhost:8000/docs`.
+**Terminal 2 — Frontend:**
+```bash
+venv\Scripts\activate
+streamlit run frontend.py
+```
 
-## Generar una API Key segura
+- API disponible en: `http://localhost:8000`
+- Documentación interactiva: `http://localhost:8000/docs`
+- Frontend disponible en: `http://localhost:8501`
 
+## Credenciales y seguridad
+
+Las credenciales viven únicamente en `.env` y `.streamlit/secrets.toml`, protegidos por `.gitignore`.
+
+```env
+APP_URL=http://credisold.com.ar
+APP_USER=Jorge Perez Herrera
+APP_PASSWORD=tu_contraseña
+API_KEY=clave_larga_y_aleatoria
+```
+
+Para generar una API Key segura:
 ```bash
 python -c "import secrets; print(secrets.token_hex(32))"
 ```
 
-Copiá el resultado en el `.env` como valor de `API_KEY`.
+## Notas técnicas importantes
+
+**Encoding ISO-8859-1:** CREDISOLD es una app legacy (Harbour 3.2) que usa Latin-1. El scraper fuerza esta codificación en todos los requests y responses.
+
+**Tokens de sesión A y B:** CREDISOLD autentica cada request con dos tokens que genera al hacer login y los inyecta en las URLs como parámetros `A` y `B`. El scraper los captura automáticamente de la página principal después del login.
+
+**La Ñ como separador:** CREDISOLD usa el carácter `Ñ` (`%D1` en ISO-8859-1) como terminador de sus tokens de sesión. Se reemplaza explícitamente a `%D1` antes de armar las URLs para evitar corrupción de caracteres.
+
+**Async + requests:** FastAPI es asíncrono pero `requests` es síncrono. Todas las llamadas al scraper corren en un thread separado via `loop.run_in_executor()` para no bloquear la API.
 
 ## Deploy en Railway
 
-1. Subí el proyecto a GitHub (sin el `.env`).
+1. Subí el proyecto a GitHub (sin `.env` ni `.streamlit/secrets.toml`).
 2. Entrá a [railway.app](https://railway.app) y creá un nuevo proyecto desde tu repo.
-3. En **Variables**, agregá las mismas variables del `.env`:
+3. En **Variables**, agregá:
    - `APP_URL`
    - `APP_USER`
    - `APP_PASSWORD`
    - `API_KEY`
 4. Railway detecta el `Procfile` y despliega automáticamente.
-5. Te da una URL pública del tipo `https://credisold-api.up.railway.app`.
-
-## Seguridad
-
-Todos los endpoints requieren el header `X-API-Key` con la clave configurada en `.env`.
-
-Ejemplo de llamada:
-```bash
-curl -H "X-API-Key: tu_api_key" https://tu-url.railway.app/sesion/estado
-```
+5. URL pública del tipo: `https://credisold-api.up.railway.app`
 
 ## Endpoints disponibles
+
+Todos requieren el header `X-API-Key`.
 
 ### Sesión
 | Método | Endpoint | Descripción |
@@ -79,7 +111,7 @@ curl -H "X-API-Key: tu_api_key" https://tu-url.railway.app/sesion/estado
 | Método | Endpoint | Descripción |
 |--------|----------|-------------|
 | GET | `/dni/{dni}/historico` | Historial completo de créditos |
-| GET | `/dni/{dni}/historico-fc` | Historial de Financiación Comercial |
+| GET | `/dni/{dni}/historico-fc` | Historial Financiación Comercial |
 | GET | `/dni/{dni}/extrajudicial` | Deuda extrajudicial |
 
 ### Clientes
@@ -113,8 +145,13 @@ curl -H "X-API-Key: tu_api_key" https://tu-url.railway.app/sesion/estado
 | GET | `/telemarketing/sin-credito` | Buenos clientes sin crédito activo |
 | GET | `/telemarketing/con-credito` | Buenos clientes con crédito activo |
 
-## Documentación interactiva
+## Sucursales disponibles
 
-Una vez desplegada, FastAPI genera documentación automática en:
-- `https://tu-url.railway.app/docs` → Swagger UI (podés probar los endpoints desde el navegador)
-- `https://tu-url.railway.app/redoc` → ReDoc
+`16` · `17` · `18`
+
+## Frontend — Secciones disponibles
+
+- **Consulta por DNI** — histórico, FC y extrajudicial
+- **Búsqueda de clientes** — por apellido, solicitud o crédito
+- **Estadísticas** — ventas/cobranzas por mes, día y planilla diaria
+- **Morosidad** — listado de morosos con links de WhatsApp pre-armados por cliente

@@ -342,10 +342,12 @@ class CreditosScraper:
         Morosos por rango de días.
         POST /scripts/genmoro.dll  →  campos: nSuc2, nDiaD, nDiaH, nMonto
         """
+        params_sesion = self._params_sesion()
+        params = f"DESDE={dias_desde.zfill(2)}&HASTA={dias_hasta.zfill(2)}&{params_sesion}"
         soup = self._post(
             "/scripts/genmoro.dll",
-            data={"nSuc2": sucursal, "nDiaD": dias_desde, "nDiaH": dias_hasta, "nMonto": monto_minimo},
-            params=self._params_sesion()
+            data={"nSuc2": sucursal},
+            params=params
         )
         if not soup:
             return {"error": "No se pudo obtener el listado de morosos"}

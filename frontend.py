@@ -136,36 +136,62 @@ def mostrar_morosos_con_whatsapp(data: dict, mensaje_extra: str = ""):
         else:
             df = pd.DataFrame(filas, columns=enc if enc else None)
 
-        st.markdown(f"**{len(df)} clientes encontrados**")
+        # Filtrar solo filas con 18 columnas (filas de datos reales)
+        df_datos = df[df.apply(lambda r: len(r) == 18, axis=1)].copy()
+        df_datos = df_datos[df_datos[0].apply(lambda x: str(x).strip().isdigit())]
+
+        st.markdown(f"**{len(df_datos)} clientes encontrados**")
         st.divider()
 
-        # Detectar columnas automáticamente
-        col_nombre = next((c for c in df.columns if "apellido" in c.lower() or "nombre" in c.lower()), None)
-        col_movil  = next((c for c in df.columns if "móvil" in c.lower() or "movil" in c.lower()), None)
-        col_part   = next((c for c in df.columns if "part" in c.lower()), None)
-        col_dias   = next((c for c in df.columns if "atr" in c.lower() or "dias" in c.lower()), None)
+        if df_datos.empty:
+            st.info("Sin datos de clientes.")
+            continue
 
-        for _, fila in df.iterrows():
-            nombre = str(fila.get(col_nombre, "Cliente")) if col_nombre else "Cliente"
-            movil  = str(fila.get(col_movil, ""))  if col_movil else ""
-            part   = str(fila.get(col_part, ""))   if col_part  else ""
-            dias   = str(fila.get(col_dias, ""))   if col_dias  else ""
+        # Índices fijos según estructura de CREDISOLD:
+        # 0=Suc, 1=Sol, 2=Cto, 3=Nombre, 4=DNI, 5=TE.Part,
+        # 6=TE.Móvil, 7=TE.Labo, 8=Otorgado, 9=C.Pag, 10=C.Res,
+        # 11=Ult.Pago, 12=Días Atr, 13=Ult.Nov, 14=Ult.Pro, 15=P, 16=A, 17=N
+        for idx, (_, fila) in enumerate(df_datos.iterrows()):
+            nombre = str(fila[3]).strip()
+            part   = str(fila[5]).strip()
+            movil  = str(fila[6]).strip()
+            dias   = str(fila[12]).strip()
             tel    = movil if limpiar_telefono(movil) else part
 
-            c1, c2, c3, c4 = st.columns([3, 2, 1, 2])
+            mensaje = (
+                f"Hola {nombre.title()}, le contactamos de CREDISOLD. "
+                f"Registra un atraso de {dias} días en el pago de su crédito. "
+                f"Por favor comuníquese con nosotros para regularizar su situación."
+            )
+            if mensaje_extra:
+                mensaje += f" {mensaje_extra}"
+
+            dni_cliente = str(fila[4]).strip()
+            c0, c1, c2, c3, c4, c5, c6 = st.columns([0.5, 3, 2, 2, 1, 2, 2])
+            with c0:
+                st.markdown(f"**{idx+1}**")
             with c1:
                 st.markdown(f"**{nombre}**")
             with c2:
-                st.markdown(f"📱 `{tel}`")
+                st.markdown(f"🪪 `{dni_cliente}`")
             with c3:
+                st.markdown(f"📱 `{tel}`")
+            with c4:
                 if dias:
                     st.markdown(f"⏰ **{dias}d**")
-            with c4:
+            with c5:
                 link = generar_link_whatsapp(tel, nombre, dias, mensaje_extra)
                 if link:
-                    st.markdown(f"[💬 Enviar WhatsApp]({link})", unsafe_allow_html=True)
+                    st.markdown(f"[💬 WhatsApp]({link})", unsafe_allow_html=True)
                 else:
                     st.caption("Sin teléfono")
+            with c6:
+                if st.button("📋 Ver mensaje", key=f"copy_{idx}"):
+                    st.session_state[f"show_{idx}"] = not st.session_state.get(f"show_{idx}", False)
+
+            if st.session_state.get(f"show_{idx}"):
+                st.code(mensaje, language=None)
+
             st.divider()
 
 # ---------------------------------------------------------------------------
@@ -356,7 +382,7 @@ elif seccion == "⚠️ Morosidad":
 
         st.markdown("#### ✏️ Texto adicional para el mensaje")
         mensaje_extra = st.text_area(
-            "",
+            "Texto adicional",
             placeholder="Ej: Nuestro horario es lunes a viernes de 9 a 18hs.",
             max_chars=200,
             height=80,
@@ -374,8 +400,17 @@ elif seccion == "⚠️ Morosidad":
             if err:
                 st.error(err)
             else:
-                st.warning(f"Sucursal {suc_moro} | {dias_desde} a {dias_hasta} días | Mínimo ${monto_min}")
-                mostrar_morosos_con_whatsapp(data, mensaje_extra)
+                st.session_state["morosos_data"] = data
+                st.session_state["morosos_label"] = f"Sucursal {suc_moro} | {dias_desde} a {dias_hasta} días | Mínimo ${monto_min}"
+                st.session_state["morosos_mensaje_extra"] = mensaje_extra
+
+        # Mostrar resultados guardados (persisten al clickear botones)
+        if st.session_state.get("morosos_data"):
+            st.warning(st.session_state["morosos_label"])
+            mostrar_morosos_con_whatsapp(
+                st.session_state["morosos_data"],
+                st.session_state.get("morosos_mensaje_extra", "")
+            )
 
     with tab2:
         st.markdown("#### Promesas de Pago")
